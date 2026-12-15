@@ -306,4 +306,4 @@ controllers/rest/
 
 ## 문의
 
-[kobums@naver.com](mailto:kobums@naver.com)
+[contact@gowoobro.com](mailto:contact@gowoobro.com)
