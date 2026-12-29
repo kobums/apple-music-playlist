@@ -10,7 +10,7 @@ require (
 require github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 
 require (
-	github.com/andybalholm/brotli v1.2.2 // indirect
+	github.com/andybalholm/brotli v1.2.8 // indirect
 	github.com/gofiber/fiber/v2 v2.52.14
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
