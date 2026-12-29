@@ -40,6 +40,10 @@ RUN mkdir -p /usr/local/main/webdata && chown app:app /usr/local/main/webdata
 USER app
 
 ENV PORT=8002
+
+# 컨테이너 메모리 한도(운영 compose 의 mem_limit 64m)보다 낮게 잡아, 큰 요청이
+# 몰려도 한도에 닿기 전에 GC 가 먼저 돌게 한다. mem_limit 을 바꾸면 함께 바꾼다.
+ENV GOMEMLIMIT=40MiB
 EXPOSE 8002
 
 CMD ["./main"]
