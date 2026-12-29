@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/kobums/playlist/controllers/rest"
@@ -51,7 +52,30 @@ func badRequest(ctx *fiber.Ctx) error {
 	})
 }
 
+// rejectEncodedBody refuses compressed request bodies.
+//
+// fiber's BodyLimit applies to the bytes on the wire, but BodyParser then
+// decompresses them with no limit, so a few KB can expand past the container's
+// memory. The frontend only ever sends plain JSON, so nothing is lost.
+//
+// Every Content-Encoding header is checked: fiber decodes by the last one,
+// while ctx.Get returns the first.
+func rejectEncodedBody(ctx *fiber.Ctx) error {
+	for _, value := range ctx.Request().Header.PeekAll(fiber.HeaderContentEncoding) {
+		encoding := strings.TrimSpace(string(value))
+		if encoding != "" && !strings.EqualFold(encoding, "identity") {
+			return ctx.Status(http.StatusUnsupportedMediaType).JSON(fiber.Map{
+				"code":  "error",
+				"error": "압축된 요청 본문은 지원하지 않습니다.",
+			})
+		}
+	}
+	return ctx.Next()
+}
+
 func SetRouter(app *fiber.App) {
+	app.Use(rejectEncodedBody)
+
 	app.Get("/api/token", func(ctx *fiber.Ctx) error {
 		var controller rest.PlaylistController
 
