@@ -19,6 +19,14 @@ import (
 // so running the app on localhost was impossible without editing this file.
 const defaultAllowedOrigins = "https://playlist.gowoobro.com,http://localhost:9002,http://127.0.0.1:9002"
 
+// maxBodyBytes caps a request body. fiber's default is 4 MB, and a JSON array of
+// that size expands to several times as much memory once parsed, more than the
+// 64 MB container has. 128 KB is still about 2,000 songs in one paste.
+//
+// The frontend checks the same limit before sending (MAX_REQUEST_BYTES in
+// src/lib/api.ts), so change both together.
+const maxBodyBytes = 128 * 1024
+
 func env(key, fallback string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -26,15 +34,10 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-func main() {
-	// .env used to be loaded lazily inside the auth controller on every token
-	// request; it belongs here, once, at startup.
-	if err := godotenv.Load(".env"); err != nil {
-		log.Printf(".env 파일을 읽지 못했습니다 (환경변수를 직접 사용합니다): %v", err)
-	}
-
+func newApp() *fiber.App {
 	app := fiber.New(fiber.Config{
-		AppName: "apple-music-playlist",
+		AppName:   "apple-music-playlist",
+		BodyLimit: maxBodyBytes,
 		// Building a large playlist fans out to many Apple Music calls.
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 5 * time.Minute,
@@ -61,6 +64,17 @@ func main() {
 	}))
 
 	router.SetRouter(app)
+	return app
+}
+
+func main() {
+	// .env used to be loaded lazily inside the auth controller on every token
+	// request; it belongs here, once, at startup.
+	if err := godotenv.Load(".env"); err != nil {
+		log.Printf(".env 파일을 읽지 못했습니다 (환경변수를 직접 사용합니다): %v", err)
+	}
+
+	app := newApp()
 
 	addr := ":" + env("PORT", "8002")
 	log.Printf("listening on %s", addr)
