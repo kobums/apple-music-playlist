@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -8,8 +10,9 @@ import (
 	"time"
 )
 
-// serve runs the real app on a local port. app.Test reports an oversized body
-// as a Go error, while a client sees the 413 this test is about.
+// serve runs the real app on a local port and returns its address. app.Test
+// reports an oversized body as a Go error, while a client sees the 413 these
+// tests are about.
 func serve(t *testing.T) string {
 	t.Helper()
 
@@ -22,39 +25,55 @@ func serve(t *testing.T) string {
 	go func() { _ = app.Listener(listener) }()
 	t.Cleanup(func() { _ = app.ShutdownWithTimeout(time.Second) })
 
-	return "http://" + listener.Addr().String()
+	return listener.Addr().String()
 }
 
-func TestBodyLimit(t *testing.T) {
-	base := serve(t)
-
+func TestBodyAtLimitIsAccepted(t *testing.T) {
 	// Padding keeps the body valid JSON at an exact size.
-	body := func(size int) string {
-		const shell = `{"list":""}`
-		return `{"list":"` + strings.Repeat("a", size-len(shell)) + `"}`
+	const shell = `{"list":""}`
+	body := `{"list":"` + strings.Repeat("a", maxBodyBytes-len(shell)) + `"}`
+
+	res, err := http.Post("http://"+serve(t)+"/api/playlists", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer res.Body.Close()
+
+	// No user token, so 401 means the body was accepted and parsed.
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d", res.StatusCode, http.StatusUnauthorized)
+	}
+}
+
+// The server answers from Content-Length alone and closes the connection without
+// reading the body. Sending one would race that close and fail now and then with
+// a connection reset, so only the headers are sent.
+func TestBodyOverLimitIsRejected(t *testing.T) {
+	addr := serve(t)
+
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
 
-	tests := []struct {
-		name string
-		size int
-		want int
-	}{
-		// No user token, so 401 means the body was accepted and parsed.
-		{"at the limit", maxBodyBytes, http.StatusUnauthorized},
-		{"over the limit", maxBodyBytes + 1, http.StatusRequestEntityTooLarge},
+	if _, err := fmt.Fprintf(conn,
+		"POST /api/playlists HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n",
+		addr, maxBodyBytes+1,
+	); err != nil {
+		t.Fatal(err)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			res, err := http.Post(base+"/api/playlists", "application/json", strings.NewReader(body(tt.size)))
-			if err != nil {
-				t.Fatalf("request failed: %v", err)
-			}
-			defer res.Body.Close()
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	defer res.Body.Close()
 
-			if res.StatusCode != tt.want {
-				t.Fatalf("status = %d, want %d", res.StatusCode, tt.want)
-			}
-		})
+	if res.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d", res.StatusCode, http.StatusRequestEntityTooLarge)
 	}
 }
